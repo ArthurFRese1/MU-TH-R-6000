@@ -636,3 +636,26 @@ button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visib
   .campaign-card-cover { height: 120px; }
   .detail-cover, .player-campaign-cover { max-height: 190px; }
 }
+.personal-pdf-library .panel-title { margin-bottom: 24px; }
+.personal-pdf-library .panel-title h1 { font-size: clamp(29px, 4vw, 40px); }
+.personal-pdf-library .editorial-actions { margin-top: 0; }
+.personal-pdf-input,
+.personal-pdf-replace input { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; clip-path: inset(50%); }
+.personal-pdf-list { display: grid; gap: 12px; }
+.personal-pdf-row { display: flex; align-items: center; justify-content: space-between; gap: 18px; padding: 18px; border: 1px solid var(--line); background: rgba(15, 23, 36, .55); }
+.personal-pdf-details { min-width: 0; }
+.personal-pdf-details .eyebrow { margin-bottom: 7px; }
+.personal-pdf-details h2 { overflow-wrap: anywhere; margin: 0; color: var(--text); font-size: 15px; font-weight: 500; }
+.personal-pdf-details p { margin: 8px 0 0; color: var(--muted); font: 8px var(--mono); }
+.personal-pdf-actions { display: flex; flex: 0 0 auto; align-items: center; gap: 8px; }
+.personal-pdf-replace { display: inline-flex; align-items: center; justify-content: center; cursor: pointer; }
+.personal-pdf-replace:focus-within { outline: 2px solid var(--accent); outline-offset: 2px; }
+@media (max-width: 760px) {
+  .personal-pdf-library .panel-title { align-items: flex-start; flex-direction: column; }
+  .personal-pdf-row { align-items: flex-start; flex-direction: column; }
+  .personal-pdf-actions { flex-wrap: wrap; }
+}
+@media (max-width: 480px) {
+  .personal-pdf-actions { width: 100%; }
+  .personal-pdf-actions > * { flex: 1 1 auto; }
+}

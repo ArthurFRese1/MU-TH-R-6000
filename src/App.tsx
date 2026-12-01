@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
 import type { User } from '@supabase/supabase-js'
 import { supabase, supabaseConfigurationError } from './lib/supabase'
@@ -136,7 +136,11 @@ import { nextWorkspaceMode, type WorkspaceMode } from './lib/workspace-mode'
 import { reportDevelopmentError } from './lib/dev-diagnostics'
 import { EventAlertOverlay, EventAlertSaveError } from './components/EventAlertOverlay'
 import { IdentityRecoveryPopup } from './components/IdentityRecoveryPopup'
+import { PdfReader } from './components/PdfReader'
+import { PdfLibraryPanel } from './components/PdfLibraryPanel'
 import './App.css'
+
+const InvestigationPanel = lazy(() => import('./components/InvestigationPanel'))
 
 type Notice = { kind: 'success' | 'error'; text: string }
 
@@ -632,7 +636,7 @@ function PlayerAccess({ user, onSignOut, onSwitchToCommand, externalNotice }: {
   const [workspaceLoadError, setWorkspaceLoadError] = useState<{ campaignId: string; message: string; hint: string | null } | null>(null)
   const [workspaceReloadAttempt, setWorkspaceReloadAttempt] = useState(0)
   const [activeContent, setActiveContent] = useState<{ type: 'email' | 'note' | 'event'; id: string } | null>(null)
-  const [activeView, setActiveView] = useState<'home' | 'emails' | 'notes' | 'events' | 'files' | 'globalChat' | 'localChat' | 'sheet' | 'preferences'>('home')
+  const [activeView, setActiveView] = useState<'home' | 'emails' | 'notes' | 'events' | 'files' | 'pdfs' | 'globalChat' | 'localChat' | 'sheet' | 'preferences' | 'investigation'>('home')
   const [loading, setLoading] = useState(true)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -646,6 +650,8 @@ function PlayerAccess({ user, onSignOut, onSwitchToCommand, externalNotice }: {
   })
   const [preferencesBusy, setPreferencesBusy] = useState(false)
   const [fileUrl, setFileUrl] = useState<string | null>(null)
+  const [fileName, setFileName] = useState('Documento.pdf')
+  const [fileMime, setFileMime] = useState('application/pdf')
   const [chatUnread, setChatUnread] = useState<{ global: number; local: number }>({ global: 0, local: 0 })
   const [locallyDismissedEventIds, setLocallyDismissedEventIds] = useState<Set<string>>(() => new Set())
   const [eventDismissalError, setEventDismissalError] = useState<{ eventId: string; message: string } | null>(null)
@@ -961,13 +967,13 @@ function PlayerAccess({ user, onSignOut, onSwitchToCommand, externalNotice }: {
       } else if (item.content_type === 'file' && item.content_id) {
         if (!supabase) return
         const { data: file, error: fileError } = await supabase.from('campaign_files')
-          .select('storage_path')
+          .select('storage_path,file_name,mime_type')
           .eq('id', item.content_id)
           .maybeSingle()
         if (fileError) throw fileError
         if (file) {
           setActiveView('files')
-          await openFile(file.storage_path, false)
+          await openFile(file.storage_path, false, file.file_name, file.mime_type)
         }
       } else {
         setNotice('Este aviso permanece disponível na lista de notificações.')
@@ -1001,11 +1007,15 @@ function PlayerAccess({ user, onSignOut, onSwitchToCommand, externalNotice }: {
     finally { setBusy(false) }
   }
 
-  async function openFile(storagePath: string, newTab: boolean) {
+  async function openFile(storagePath: string, newTab: boolean, name = 'Documento.pdf', mimeType = 'application/pdf') {
     try {
       const signedUrl = await getPrivateFileUrl(storagePath)
       if (newTab) window.open(signedUrl, '_blank', 'noopener,noreferrer')
-      else setFileUrl(signedUrl)
+      else {
+        setFileName(name)
+        setFileMime(mimeType)
+        setFileUrl(signedUrl)
+      }
     } catch (cause) { setError(errorMessage(cause)) }
   }
 
@@ -1043,6 +1053,8 @@ function PlayerAccess({ user, onSignOut, onSwitchToCommand, externalNotice }: {
           <button type="button" className={activeView === 'notes' ? 'selected' : ''} onClick={() => { setActiveView('notes'); setActiveContent(null) }}>NOTES.SYS</button>
           <button type="button" className={activeView === 'events' ? 'selected' : ''} onClick={() => { setActiveView('events'); setActiveContent(null) }}>EVENTS.SYS</button>
           <button type="button" className={activeView === 'files' ? 'selected' : ''} onClick={() => { setActiveView('files'); setActiveContent(null) }}>FILES.SYS</button>
+          <button type="button" className={activeView === 'pdfs' ? 'selected' : ''} onClick={() => { setActiveView('pdfs'); setActiveContent(null) }}>PDF.SYS</button>
+          <button type="button" className={activeView === 'investigation' ? 'selected' : ''} onClick={() => { setActiveView('investigation'); setActiveContent(null) }}>investigação.sys</button>
           <button type="button" className={activeView === 'sheet' ? 'selected' : ''} onClick={() => { setActiveView('sheet'); setActiveContent(null) }}>FICHA</button>
           <button type="button" className={activeView === 'preferences' ? 'selected' : ''} onClick={() => { setActiveView('preferences'); setActiveContent(null) }}>INTERFACE.SYS</button>
           <button type="button" className={activeView === 'globalChat' ? 'selected' : ''} onClick={() => { setActiveView('globalChat'); setActiveContent(null); setChatUnread((count) => ({ ...count, global: 0 })) }}>CHAT.GLOBAL{chatUnread.global > 0 && <span className="chat-unread">{chatUnread.global}</span>}</button>
@@ -1050,6 +1062,8 @@ function PlayerAccess({ user, onSignOut, onSwitchToCommand, externalNotice }: {
         </nav>
         {activeView === 'globalChat' || activeView === 'localChat'
           ? currentCampaign ? <ChatPanel key={`${currentCampaign.id}-${activeView}`} campaignId={currentCampaign.id} chatType={activeView === 'globalChat' ? 'global' : 'local'} userId={user.id} memberId={currentCampaign.memberId} isMaster={false} onNotice={setError} /> : <div className="player-content-loading">SELECIONE UMA CAMPANHA…</div>
+          : activeView === 'pdfs' && currentCampaign ? <PdfLibraryPanel key={currentCampaign.memberId} ownerMemberId={currentCampaign.memberId} identityName={currentCampaign.playerName} />
+          : activeView === 'investigation' ? currentCampaign ? <Suspense fallback={<div className="player-content-loading">CARREGANDO INVESTIGAÇÃO.SYS…</div>}><InvestigationPanel key={`${currentCampaign.id}-${currentCampaign.memberId}`} campaignId={currentCampaign.id} campaignName={currentCampaign.name} memberId={currentCampaign.memberId} userId={user.id} identityName={currentCampaign.playerName} isMaster={false} /></Suspense> : <div className="player-content-loading">SELECIONE UMA CAMPANHA…</div>
           : currentWorkspaceLoadError ? <div className="player-sync-failure" role="alert">
             <p className="eyebrow">FALHA DE SINCRONIZAÇÃO</p>
             <h1>O computador de bordo não respondeu</h1>
@@ -1063,8 +1077,10 @@ function PlayerAccess({ user, onSignOut, onSwitchToCommand, externalNotice }: {
           : activeView === 'events' ? <PlayerEventView events={workspace?.events ?? []} event={activeEvent} onOpen={(item) => void selectEvent(item)} />
           : activeView === 'preferences' && currentCampaign ? <PlayerPreferencesPanel key={currentCampaign.memberId} preferences={interfacePreferences} onSave={(next) => void saveInterfacePreferences(next)} busy={preferencesBusy} />
           : activeView === 'sheet' && currentCampaign ? <PlayerCharacterSheetPanel key={currentCampaign.memberId} memberId={currentCampaign.memberId} defaultName={currentCampaign.playerName} onError={(message) => setError(message)} onSaved={() => setNotice('Ficha da tripulação salva nesta campanha.')} />
-          : <PlayerFileView key={currentCampaign?.memberId} memberId={currentCampaign?.memberId ?? ''} onOpen={(path, newTab) => void openFile(path, newTab)} />}
-        {fileUrl && <div className="player-file-viewer"><div><p className="eyebrow">FILES.SYS // VISUALIZADOR PRIVADO</p><button className="text-button" type="button" onClick={() => setFileUrl(null)}>FECHAR</button></div><iframe title="Documento recebido" src={fileUrl} /><a href={fileUrl} target="_blank" rel="noreferrer">ABRIR EM NOVA ABA ↗</a></div>}
+          : <PlayerFileView key={currentCampaign?.memberId} memberId={currentCampaign?.memberId ?? ''} onOpen={(path, newTab, name, mimeType) => void openFile(path, newTab, name, mimeType)} />}
+        {fileUrl && (fileMime === 'application/pdf'
+          ? <PdfReader url={fileUrl} name={fileName} onClose={() => setFileUrl(null)} />
+          : <div className="player-file-viewer"><div><p className="eyebrow">FILES.SYS // VISUALIZADOR PRIVADO</p><button className="text-button" type="button" onClick={() => setFileUrl(null)}>FECHAR</button></div><iframe title="Documento recebido" src={fileUrl} /><a href={fileUrl} target="_blank" rel="noreferrer">ABRIR EM NOVA ABA ↗</a></div>)}
       </section>
       <aside className="player-info-panel"><p className="eyebrow">PAINEL DE INFORMAÇÕES</p>{interfacePreferences.information_panel_order.map((panel) => panel === 'identity'
         ? <div className="player-info-identity-group" key={panel}><div className="player-info-row"><span>TRIPULANTE</span><strong>{currentCampaign?.playerName}</strong></div><div className="player-info-row"><span>IDENTIFICAÇÃO</span><strong>{currentCampaign?.fakeEmail}</strong></div></div>
@@ -1298,7 +1314,7 @@ function PlayerEventView({ events, event, onOpen }: { events: PlayerEvent[]; eve
   return <div className="player-content-view"><p className="eyebrow">EVENTS.SYS // REGISTRO NARRATIVO</p>{event ? <article className="player-message"><p className="eyebrow">{event.event_type.toUpperCase()} // {event.presentation.toUpperCase()}</p><h1>{event.title}</h1><p className="message-byline">{new Date(event.created_at).toLocaleString('pt-BR')}</p><div className="message-body">{event.body}</div></article> : events.length ? <div className="player-content-list">{events.map((item) => <button key={item.id} type="button" onClick={() => onOpen(item)}><span>{item.read_at ? 'LIDO' : 'NOVO'} // {item.event_type.toUpperCase()}</span><strong>{item.title}</strong><small>{new Date(item.created_at).toLocaleString('pt-BR')}</small></button>)}</div> : <div className="empty-state"><h2>Nenhum evento recebido</h2><p>Eventos enviados para esta tripulação aparecerão aqui.</p></div>}</div>
 }
 
-function PlayerFileView({ memberId, onOpen }: { memberId: string; onOpen: (storagePath: string, newTab: boolean) => void }) {
+function PlayerFileView({ memberId, onOpen }: { memberId: string; onOpen: (storagePath: string, newTab: boolean, name: string, mimeType: string) => void }) {
   const [files, setFiles] = useState<{ id: string; file_name: string; storage_path: string; mime_type: string; byte_size: number; uploaded_at: string }[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
@@ -1317,7 +1333,7 @@ function PlayerFileView({ memberId, onOpen }: { memberId: string; onOpen: (stora
       .finally(() => { if (active) setLoading(false) })
     return () => { active = false }
   }, [memberId])
-  return <div className="player-content-view"><p className="eyebrow">FILES.SYS // DOCUMENTOS DISTRIBUÍDOS</p>{error && <p className="config-error" role="alert">{error}</p>}{loading ? <div className="player-content-loading">CARREGANDO DOCUMENTOS…</div> : files.length ? <div className="player-content-list">{files.map((file) => <div className="player-file-row" key={file.id}><div><span>{file.mime_type.toUpperCase()} // {(file.byte_size / 1024 / 1024).toFixed(1)} MB</span><strong>{file.file_name}</strong><small>{new Date(file.uploaded_at).toLocaleString('pt-BR')}</small></div><button className="secondary-button" type="button" onClick={() => onOpen(file.storage_path, false)}>ABRIR</button><button className="text-button" type="button" onClick={() => onOpen(file.storage_path, true)}>NOVA ABA ↗</button></div>)}</div> : <div className="empty-state"><h2>Nenhum arquivo distribuído</h2><p>Arquivos compartilhados pelo mestre aparecerão aqui.</p></div>}</div>
+  return <div className="player-content-view"><p className="eyebrow">FILES.SYS // DOCUMENTOS DISTRIBUÍDOS</p>{error && <p className="config-error" role="alert">{error}</p>}{loading ? <div className="player-content-loading">CARREGANDO DOCUMENTOS…</div> : files.length ? <div className="player-content-list">{files.map((file) => <div className="player-file-row" key={file.id}><div><span>{file.mime_type.toUpperCase()} // {(file.byte_size / 1024 / 1024).toFixed(1)} MB</span><strong>{file.file_name}</strong><small>{new Date(file.uploaded_at).toLocaleString('pt-BR')}</small></div><button className="secondary-button" type="button" onClick={() => onOpen(file.storage_path, false, file.file_name, file.mime_type)}>ABRIR</button><button className="text-button" type="button" onClick={() => onOpen(file.storage_path, true, file.file_name, file.mime_type)}>NOVA ABA ↗</button></div>)}</div> : <div className="empty-state"><h2>Nenhum arquivo distribuído</h2><p>Arquivos compartilhados pelo mestre aparecerão aqui.</p></div>}</div>
 }
 
 function CommandCenter({ campaigns, onCreate, onOpen }: { campaigns: Campaign[]; onCreate: () => void; onOpen: (campaign: Campaign) => void }) {
@@ -1334,7 +1350,7 @@ function CommandCenter({ campaigns, onCreate, onOpen }: { campaigns: Campaign[];
 }
 
 function CampaignDetail({ campaign, onBack, onNotice, onInviteLinkChange, onCampaignUpdated, onCampaignImported, onCopy, inviteLink, onCopyExisting, onDelete, busy, userId }: { campaign: Campaign; onBack: () => void; onNotice: (notice: Notice) => void; onInviteLinkChange: (link: string | null) => void; onCampaignUpdated: (patch: Partial<Campaign>) => void; onCampaignImported: (campaign: Campaign) => void; onCopy: () => void; inviteLink: string | null; onCopyExisting: () => void; onDelete: () => void; busy: boolean; userId: string }) {
-  const [activeApp, setActiveApp] = useState<'campaign' | 'settings' | 'crew' | 'session' | 'mail' | 'notes' | 'events' | 'files' | 'chat' | 'log'>('campaign')
+  const [activeApp, setActiveApp] = useState<'campaign' | 'settings' | 'crew' | 'session' | 'mail' | 'notes' | 'events' | 'files' | 'pdfs' | 'chat' | 'log' | 'investigation'>('campaign')
   const [members, setMembers] = useState<CampaignMember[]>([])
   const [recoveryRequests, setRecoveryRequests] = useState<IdentityRecoveryRequest[]>([])
   const [membersLoading, setMembersLoading] = useState(false)
@@ -1483,10 +1499,13 @@ function CampaignDetail({ campaign, onBack, onNotice, onInviteLinkChange, onCamp
       <button type="button" className={activeApp === 'notes' ? 'selected' : ''} onClick={() => setActiveApp('notes')}>NOTES.SYS</button>
       <button type="button" className={activeApp === 'events' ? 'selected' : ''} onClick={() => setActiveApp('events')}>EVENTS.SYS</button>
       <button type="button" className={activeApp === 'files' ? 'selected' : ''} onClick={() => setActiveApp('files')}>FILES.SYS</button>
+      <button type="button" className={activeApp === 'pdfs' ? 'selected' : ''} onClick={() => setActiveApp('pdfs')}>PDF.SYS</button>
+      <button type="button" className={activeApp === 'investigation' ? 'selected' : ''} onClick={() => setActiveApp('investigation')}>investigação.sys</button>
       <button type="button" className={activeApp === 'log' ? 'selected' : ''} onClick={() => setActiveApp('log')}>LOG.SYS</button>
     </nav>
-    {activeApp === 'settings' ? <CampaignSettingsPanel key={campaign.id} campaign={campaign} onNotice={onNotice} onInviteLinkChange={onInviteLinkChange} onCampaignUpdated={onCampaignUpdated} onCampaignImported={onCampaignImported} />
-      : activeApp === 'log' ? <ActivityLogPanel campaignId={campaign.id} userId={userId} onNotice={onNotice} /> : activeApp === 'chat' ? <ChatPanel key={campaign.id} campaignId={campaign.id} chatType="global" userId={userId} memberId={null} isMaster onNotice={(message) => onNotice({ kind: 'error', text: message })} /> : activeApp === 'files' ? <FilesPanel campaign={campaign} onNotice={onNotice} /> : activeApp === 'events' ? <EventsPanel campaign={campaign} onNotice={onNotice} /> : activeApp === 'notes' ? <NotesPanel campaign={campaign} onNotice={onNotice} /> : activeApp === 'mail' ? <MailPanel campaign={campaign} onNotice={onNotice} /> : activeApp === 'session' ? <SessionPanel campaign={campaign} onNotice={onNotice} /> : activeApp === 'crew' ? <>
+    {activeApp === 'investigation' ? <Suspense fallback={<div className="empty-state"><p>CARREGANDO INVESTIGAÇÃO.SYS…</p></div>}><InvestigationPanel key={`${campaign.id}-${userId}`} campaignId={campaign.id} campaignName={campaign.name} memberId={null} userId={userId} identityName="mestre" isMaster /></Suspense>
+      : activeApp === 'settings' ? <CampaignSettingsPanel key={campaign.id} campaign={campaign} onNotice={onNotice} onInviteLinkChange={onInviteLinkChange} onCampaignUpdated={onCampaignUpdated} onCampaignImported={onCampaignImported} />
+      : activeApp === 'log' ? <ActivityLogPanel campaignId={campaign.id} userId={userId} onNotice={onNotice} /> : activeApp === 'chat' ? <ChatPanel key={campaign.id} campaignId={campaign.id} chatType="global" userId={userId} memberId={null} isMaster onNotice={(message) => onNotice({ kind: 'error', text: message })} /> : activeApp === 'pdfs' ? <PdfLibraryPanel ownerMemberId={null} identityName="mestre" /> : activeApp === 'files' ? <FilesPanel campaign={campaign} onNotice={onNotice} /> : activeApp === 'events' ? <EventsPanel campaign={campaign} onNotice={onNotice} /> : activeApp === 'notes' ? <NotesPanel campaign={campaign} onNotice={onNotice} /> : activeApp === 'mail' ? <MailPanel campaign={campaign} onNotice={onNotice} /> : activeApp === 'session' ? <SessionPanel campaign={campaign} onNotice={onNotice} /> : activeApp === 'crew' ? <>
       <p className="eyebrow">CREW.SYS // PARTICIPAÇÕES</p>
       <h1>Tripulação</h1>
       <p className="detail-description">Gerencie o acesso dos participantes. Nomes e e-mails de identificação são definidos pelos próprios jogadores.</p>
@@ -2504,6 +2523,8 @@ function FilesPanel({ campaign, onNotice }: { campaign: Campaign; onNotice: (not
   const [folderId, setFolderId] = useState('')
   const [selectedIds, setSelectedIds] = useState<string[]>([])
   const [viewerUrl, setViewerUrl] = useState<string | null>(null)
+  const [viewerName, setViewerName] = useState('Documento.pdf')
+  const [viewerMime, setViewerMime] = useState('application/pdf')
 
   const reload = useCallback(async () => setWorkspace(await getFileWorkspace(campaign.id)), [campaign.id])
   useEffect(() => {
@@ -2617,6 +2638,8 @@ function FilesPanel({ campaign, onNotice }: { campaign: Campaign; onNotice: (not
 
   async function openFile(file: CampaignFile) {
     try {
+      setViewerName(file.file_name)
+      setViewerMime(file.mime_type)
       setViewerUrl(await getPrivateFileUrl(file.storage_path))
     } catch (error) {
       onNotice({ kind: 'error', text: errorMessage(error) })
@@ -2654,7 +2677,9 @@ function FilesPanel({ campaign, onNotice }: { campaign: Campaign; onNotice: (not
     {folderOpen && <Modal title="CRIAR PASTA" onClose={() => { if (!busy) setFolderOpen(false) }}><form className="form-stack" onSubmit={(event) => void handleCreateFolder(event)}><label>Nome<input name="name" required maxLength={120} autoFocus /></label><label>Pasta superior<select name="parentId" defaultValue=""><option value="">Raiz</option>{folders.map((folder) => <option key={folder.id} value={folder.id}>{folderName(folder.id)}</option>)}</select></label><div className="modal-actions"><button className="secondary-button" type="button" onClick={() => setFolderOpen(false)}>CANCELAR</button><button className="primary-button" disabled={busy}>{busy ? 'CRIANDO…' : 'CRIAR PASTA'}</button></div></form></Modal>}
     {pendingDelete && <Modal title="EXCLUIR ARQUIVO" onClose={() => { if (!busy) setPendingDelete(null) }}><p className="dialog-copy">Remover permanentemente <strong>{pendingDelete.file_name}</strong> do Storage privado e da campanha? Os destinatários perderão o acesso.</p><div className="modal-actions"><button className="secondary-button" type="button" onClick={() => setPendingDelete(null)}>CANCELAR</button><button className="danger-button" type="button" disabled={busy} onClick={() => void handleDeleteFile()}>{busy ? 'EXCLUINDO…' : 'EXCLUIR ARQUIVO'}</button></div></Modal>}
     {pendingFolderDelete && <Modal title="EXCLUIR PASTA" onClose={() => { if (!busy) setPendingFolderDelete(null) }}><p className="dialog-copy">Excluir a pasta <strong>{pendingFolderDelete.name}</strong>? Os arquivos serão mantidos sem pasta e as subpastas serão removidas.</p><div className="modal-actions"><button className="secondary-button" type="button" onClick={() => setPendingFolderDelete(null)}>CANCELAR</button><button className="danger-button" type="button" disabled={busy} onClick={() => void handleDeleteFolder()}>{busy ? 'EXCLUINDO…' : 'EXCLUIR PASTA'}</button></div></Modal>}
-    {viewerUrl && <div className="player-file-viewer"><div><p className="eyebrow">FILES.SYS // VISUALIZADOR PRIVADO</p><button className="text-button" type="button" onClick={() => setViewerUrl(null)}>FECHAR</button></div><iframe title="Documento da campanha" src={viewerUrl} /><a href={viewerUrl} target="_blank" rel="noreferrer">ABRIR EM NOVA ABA ↗</a></div>}
+    {viewerUrl && (viewerMime === 'application/pdf'
+      ? <PdfReader url={viewerUrl} name={viewerName} onClose={() => setViewerUrl(null)} />
+      : <div className="player-file-viewer"><div><p className="eyebrow">FILES.SYS // VISUALIZADOR PRIVADO</p><button className="text-button" type="button" onClick={() => setViewerUrl(null)}>FECHAR</button></div><iframe title="Documento da campanha" src={viewerUrl} /><a href={viewerUrl} target="_blank" rel="noreferrer">ABRIR EM NOVA ABA ↗</a></div>)}
   </section>
 }
 

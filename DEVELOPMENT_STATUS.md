@@ -48,6 +48,13 @@ A pasta de trabalho estava vazia, sem aplicação anterior, banco/migrações, d
 - [x] A migration aditiva 012 permite entrada por convite de conta mestre confirmada e autoriza chat local, aliases, indicadores locais e respostas de e-mail por participação ativa, sem conceder acesso de jogador ao proprietário da campanha ou ampliar recuperação de identidade.
 - [x] EVENTS.SYS exibe alertas em tela cheia, com fila individual por destinatário e fechamento persistido em `campaign_event_recipients`; migration aditiva 013 limita o fechamento à participação autenticada e preserva o evento no histórico.
 - [x] Recuperação de participação não depende mais de o convite continuar ativo ou ter usos disponíveis: a migration aditiva 014 valida a participação e o e-mail fictício dentro do ID da campanha, mantém a exigência de identidade anônima e aguarda aprovação do mestre.
+- [x] PDF.SYS adiciona biblioteca privada separada para a conta do mestre e para a participação ativa do jogador, upload/substituição/exclusão com metadados protegidos e leitor reutilizado; as alterações preenchidas são exportadas localmente como cópia.
+- [x] investigação.sys adiciona murais colaborativos por campanha, itens, fios categorizados, imagens privadas, aprovação de identidades com nomes repetidos, presença/movimentação em tempo real, importação/exportação local e arquivamento de murais.
+- [x] A área de investigação não depende mais do retângulo fixo da imagem original: itens e fios aceitam coordenadas negativas e além da área antiga, e a textura se repete no quadro enquanto ele é movido.
+- [x] Migration aditiva 015 mantém o bucket `campaign-files` privado e estende as políticas Storage/RLS para autorizar somente a identidade proprietária de cada PDF.
+- [x] Migration aditiva 016 substitui subconsultas diretas aos metadados nas policies de Storage por uma função `SECURITY DEFINER` limitada ao usuário e ao caminho privados, para corrigir o `42501` ao gerar URLs assinadas.
+- [x] Migration aditiva 017 remove os limites antigos de coordenadas dos itens de investigação e rejeita valores infinitos; deve ser aplicada após `supabase/investigacao.sql`.
+- [x] Validadores locais de PDF cobrem extensão, assinatura e limite de tamanho; build, lint e testes unitários locais executados.
 - [x] O painel Comando consulta apenas campanhas próprias; campanhas em que a conta é jogadora aparecem no contexto Tripulação.
 - [x] O contexto Comando só monta o canal global; o contexto Tripulação monta o canal local por participação ativa. RLS nega acesso ao proprietário da campanha.
 - [x] Assinaturas Realtime removidas ao sair dos painéis de e-mail/sessão e da mesa do jogador.
@@ -75,6 +82,11 @@ A pasta de trabalho estava vazia, sem aplicação anterior, banco/migrações, d
 - [x] Validar CHAT.SYS com projeto Supabase real: duas identidades de jogador, mestre, Realtime/RLS, edição/exclusão, indicador de digitação e expurgo seletivo por sessão.
 - [x] Validar SESSION.SYS em dispositivos móveis e Supabase real: encerramento/limpeza seletiva e atualização sincronizada dos indicadores.
 - [ ] Validar backup/restauração com Supabase real, incluindo limpeza após falha de Storage/RLS; identidades, destinatários e dados privados não são importados por segurança.
+- [x] Migration 015 aplicada conforme informado pelo usuário; o `42501` ocorreu ao gerar URLs assinadas tanto no contexto de mestre como de jogador.
+- [ ] Aplicar a migration `202612010016_personal_pdf_storage_access.sql` e validar PDF.SYS com mestre e duas identidades de jogador, incluindo acesso REST/Storage indevido, exclusão, substituição e links assinados.
+- [ ] Validar PDF.SYS em desktop e Android com PDFs reais, formulários AcroForm, downloads locais e resposta visual em telas estreitas.
+- [ ] Aplicar `supabase/investigacao.sql` e validar RLS, Storage privado, Presence, Realtime e aprovações com mestre e múltiplas identidades reais.
+- [ ] Confirmar se o arquivamento de campanhas inteiras também faz parte do escopo; atualmente somente murais podem ser arquivados.
 - [x] Aplicar no Supabase as migrations 011 (qualificação de `pgcrypto`, se ainda não aplicada) e 012 (participação de conta autenticada) e validar a criação de campanha e entrada como jogador com contas reais.
 - [x] Testes de isolamento por dois jogadores/mestre e testes de abuso de RPC/RLS em projeto Supabase real.
 - [x] Testes de integração com Supabase e execução manual dos cenários funcionais/security/mobile.
@@ -85,9 +97,12 @@ A pasta de trabalho estava vazia, sem aplicação anterior, banco/migrações, d
 
 | Validação | Resultado |
 |---|---|
-| `npm run build` | Aprovado (incluindo base `/MU-TH-R-6000/`); chunks de aplicação (181 kB) e `vendor` (434 kB) sem aviso de tamanho |
-| `npm run lint` | Aprovado |
-| `npm test` | Aprovado: 22 testes — backup `.muthr`, transição Comando/Tripulação, sanitização do diagnóstico e sincronização/fila de alertas |
+| `npm run build` | Aprovado; TypeScript e Vite concluídos. Vite reporta o chunk `vendor` acima de 500 kB, devido às bibliotecas PDF |
+| `npm run lint` | Exit code 0; cinco avisos `react(immutability)` existentes em `PdfReader.tsx` |
+| `npm test` | Aprovado: 41 testes em 7 arquivos, incluindo validação de PDF.SYS, tratamento de erros de Storage e posições de mural fora dos limites antigos |
+| PDF.SYS | Build, lint e testes locais aprovados; RLS, Storage real, dispositivos móveis e abertura de PDFs reais ainda dependem de validação manual |
+| investigação.sys | Build aprovado; 41 testes locais passaram; lint exit code 0 com avisos em `PdfReader.tsx` e efeitos de `InvestigationPanel.tsx`. O SQL, as policies e o Realtime ainda não foram aplicados/testados em Supabase real |
+| Migration `202612010016_personal_pdf_storage_access.sql` | Parser PostgreSQL aprovado; substitui o acesso direto às linhas de metadados dentro de policies do Storage por autorização baseada no caminho e identidade. Aplicação/validação no Supabase real pendentes |
 | Migração `202611050013_individual_event_alert_dismissal.sql` | Parser PostgreSQL aprovado; adiciona fechamento individual protegido por participação ativa. Aplicação e RPC no Supabase real ainda pendentes |
 | Pop-up de EVENTS.SYS | Build, lint e teste visual local desktop/mobile aprovados; animação alterna vermelho/branco em 1 s total, prefere movimento reduzido estático e não gera rolagem horizontal |
 | Diagnóstico da sincronização da Tripulação | Build/lint/testes aprovados; falha de carga agora exibe erro com botão de nova tentativa e alerta específico se faltar a migration 013; estado do canal Realtime deixa de indicar conexão falsa |
