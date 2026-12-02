@@ -199,6 +199,7 @@ export default function InvestigationPanel({
   const channelRef = useRef<RealtimeChannel | null>(null)
   const accessChannelRef = useRef<RealtimeChannel | null>(null)
   const blobUrlsRef = useRef<Set<string>>(new Set())
+  const imageLoadingRef = useRef<Set<string>>(new Set())
   const gestureRef = useRef<Gesture | null>(null)
   const pointersRef = useRef<Map<number, XY>>(new Map())
   const pinchRef = useRef<Pinch | null>(null)
@@ -311,9 +312,6 @@ export default function InvestigationPanel({
       setCategories(content.categories)
       setItems(content.items)
       setWires(content.wires)
-      const imagePaths = content.items.map((item) => item.storage_path).filter((path): path is string => Boolean(path))
-      const urls = await getInvestigationImageUrls(imagePaths)
-      if (requestId === contentRequestRef.current && targetBoardId === boardIdRef.current) setImageUrls(urls)
     } catch (reason) {
       announceError(reason)
     }
@@ -1414,18 +1412,27 @@ export default function InvestigationPanel({
     }
   }
 
-  function wirePath(wire: InvestigationWire, offsetIndex: number, wireCount: number): {
+  const wirePath = useCallback((wire: InvestigationWire, offsetIndex: number, wireCount: number): {
     path: string
     labelX: number
     labelY: number
     start: XY
+    control: XY
     end: XY
-  } | null {
+  } | null => {
     const source = itemIndex.get(wire.source_item_id)
     const target = itemIndex.get(wire.target_item_id)
     if (!source || !target) return null
-    const start = wireAnchor(source)
-    const end = wireAnchor(target)
+    const sourcePosition = remotePositions[source.id]
+    const targetPosition = remotePositions[target.id]
+    const start = {
+      x: (sourcePosition?.x ?? source.x) + source.width / 2,
+      y: (sourcePosition?.y ?? source.y) + 2,
+    }
+    const end = {
+      x: (targetPosition?.x ?? target.x) + target.width / 2,
+      y: (targetPosition?.y ?? target.y) + 2,
+    }
     const dx = end.x - start.x
     const dy = end.y - start.y
     const length = Math.max(1, Math.hypot(dx, dy))
@@ -1440,9 +1447,10 @@ export default function InvestigationPanel({
       labelX: control.x,
       labelY: control.y - 7,
       start,
+      control,
       end,
     }
-  }
+  }, [itemIndex, remotePositions])
 
   function wireAnchor(item: InvestigationItem): XY {
     const remote = remotePositions[item.id]
@@ -1460,6 +1468,33 @@ export default function InvestigationPanel({
     width: stageSize.width / zoom,
     height: stageSize.height / zoom,
   }
+  const viewportMargin = Math.max(500, 300 / zoom)
+  const visibleBounds = {
+    left: wireViewport.left - viewportMargin,
+    top: wireViewport.top - viewportMargin,
+    right: wireViewport.left + wireViewport.width + viewportMargin,
+    bottom: wireViewport.top + wireViewport.height + viewportMargin,
+  }
+  const visibleItems = useMemo(() => activeItems.filter((item) => {
+    const remote = remotePositions[item.id]
+    const x = remote?.x ?? item.x
+    const y = remote?.y ?? item.y
+    return selectedIds.includes(item.id)
+      || wireSource === item.id
+      || (x + item.width >= visibleBounds.left
+        && x <= visibleBounds.right
+        && y + item.height >= visibleBounds.top
+        && y <= visibleBounds.bottom)
+  }), [
+    activeItems,
+    remotePositions,
+    selectedIds,
+    wireSource,
+    visibleBounds.left,
+    visibleBounds.right,
+    visibleBounds.top,
+    visibleBounds.bottom,
+  ])
 
   const pathsPerPair = useMemo(() => {
     const counts = new Map<string, number>()
@@ -1475,6 +1510,47 @@ export default function InvestigationPanel({
       return [wire.id, { index, count: counts.get(pair) ?? 1 }] as const
     }))
   }, [activeWires])
+
+  const visibleWires = useMemo(() => activeWires.filter((wire) => {
+    const pairPosition = pathsPerPair.get(wire.id)
+    const path = wirePath(wire, pairPosition?.index ?? 0, pairPosition?.count ?? 1)
+    if (!path) return false
+    const minX = Math.min(path.start.x, path.control.x, path.end.x)
+    const maxX = Math.max(path.start.x, path.control.x, path.end.x)
+    const minY = Math.min(path.start.y, path.control.y, path.end.y)
+    const maxY = Math.max(path.start.y, path.control.y, path.end.y)
+    return maxX >= visibleBounds.left && minX <= visibleBounds.right
+      && maxY >= visibleBounds.top && minY <= visibleBounds.bottom
+  }), [
+    activeWires,
+    pathsPerPair,
+    visibleBounds.left,
+    visibleBounds.right,
+    visibleBounds.top,
+    visibleBounds.bottom,
+    wirePath,
+  ])
+
+  useEffect(() => {
+    const targetBoardId = currentBoard?.id
+    if (!targetBoardId) return
+    const paths = [...new Set(visibleItems
+      .map((item) => item.storage_path)
+      .filter((path): path is string => path !== null && !imageUrls[path]))]
+      .filter((path) => !imageLoadingRef.current.has(path))
+    if (!paths.length) return
+    paths.forEach((path) => imageLoadingRef.current.add(path))
+    let active = true
+    void getInvestigationImageUrls(paths)
+      .then((urls) => {
+        if (active && targetBoardId === boardIdRef.current) {
+          setImageUrls((current) => ({ ...current, ...urls }))
+        }
+      })
+      .catch(announceError)
+      .finally(() => paths.forEach((path) => imageLoadingRef.current.delete(path)))
+    return () => { active = false }
+  }, [announceError, currentBoard?.id, imageUrls, visibleItems])
 
   function setZoomAroundCenter(next: number) {
     const stage = stageRef.current
@@ -1657,7 +1733,7 @@ export default function InvestigationPanel({
               aria-label="Conexões entre evidências"
             >
               <defs><filter id="inv-wire-shadow"><feDropShadow dx="0" dy="2" stdDeviation="1.5" floodColor="#231a12" floodOpacity=".42" /></filter></defs>
-              {activeWires.map((wire) => {
+              {visibleWires.map((wire) => {
                 const pairPosition = pathsPerPair.get(wire.id)
                 const path = wirePath(wire, pairPosition?.index ?? 0, pairPosition?.count ?? 1)
                 if (!path) return null
@@ -1677,7 +1753,7 @@ export default function InvestigationPanel({
                 </g>
               })}
             </svg>
-            {activeItems.map((item) => {
+            {visibleItems.map((item) => {
               const remote = remotePositions[item.id]
               const x = remote?.x ?? item.x
               const y = remote?.y ?? item.y
@@ -1696,7 +1772,7 @@ export default function InvestigationPanel({
               >
                 <span className="inv-item-type">{item.item_kind.toUpperCase()}{item.author_role === 'master' ? ' · MESTRE' : ''}{item.hidden ? ' · OCULTO' : ''}</span>
                 <strong>{item.title || 'Sem título'}</strong>
-                {item.item_kind === 'image' && imageUrl && <img src={imageUrl} alt={item.title || 'Imagem de evidência'} draggable={false} />}
+                {item.item_kind === 'image' && imageUrl && <img src={imageUrl} alt={item.title || 'Imagem de evidência'} loading="lazy" decoding="async" draggable={false} />}
                 {item.item_kind === 'image' && !imageUrl && <span className="inv-image-placeholder">IMAGEM PRIVADA</span>}
                 {item.content && <p>{item.content}</p>}
                 {item.tags.length > 0 && <span className="inv-tags">{item.tags.map((tag) => <i key={tag}>#{tag}</i>)}</span>}
