@@ -690,13 +690,11 @@ function PlayerAccess({ user, onSignOut, onSwitchToCommand, externalNotice }: {
         if (!active) return
         const latest = requests[0]
         setRecoveryStatus(latest?.status === 'pending' ? 'pending' : latest?.status === 'rejected' ? 'rejected' : 'none')
-        if (latest?.status === 'pending') {
-          const access = await getPlayerCampaigns(user.id)
-          if (active && access.length) {
-            setCampaigns(access)
-            setSelectedId(access[0]?.id ?? '')
-            setRecoveryStatus('none')
-          }
+        const access = await getPlayerCampaigns(user.id)
+        if (active && access.length) {
+          setCampaigns(access)
+          setSelectedId(access[0]?.id ?? '')
+          setRecoveryStatus('none')
         }
       } catch (cause) {
         if (active) setError(errorMessage(cause))
