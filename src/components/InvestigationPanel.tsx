@@ -75,7 +75,7 @@ const ITEM_KINDS: Array<{ value: InvestigationItemKind; label: string }> = [
 const CATEGORY_COLORS = ['#a94442', '#c67d32', '#b49a36', '#5c7f54', '#536c86', '#765c84', '#76604d', '#777777']
 
 function messageFor(error: unknown): string {
-  console.error('[investigação.sys]', error)
+  console.error('[INVESTIGAÇÃO.SYS]', error)
   const record = error as { code?: string; message?: string }
   if (record?.code === '42501') return 'Acesso negado pelo Supabase. Confira a migration investigacao.sql e a participação ativa nesta campanha.'
   if (record?.code === '23505') return 'Já existe um registro com esse nome. Escolha outro nome e tente novamente.'
@@ -556,7 +556,7 @@ export default function InvestigationPanel({
     try {
       stageRef.current?.setPointerCapture(pointerId)
     } catch (reason) {
-      console.warn('[investigação.sys] Pointer capture indisponível.', reason)
+      console.warn('[INVESTIGAÇÃO.SYS] Pointer capture indisponível.', reason)
     }
   }
 
@@ -896,7 +896,7 @@ export default function InvestigationPanel({
         try {
           await removeInvestigationImage(uploadedPath)
         } catch (cleanupError) {
-          console.error('[investigação.sys] Não foi possível remover o arquivo de imagem após uma falha.', cleanupError)
+          console.error('[INVESTIGAÇÃO.SYS] Não foi possível remover o arquivo de imagem após uma falha.', cleanupError)
         }
       }
       announceError(reason)
@@ -1194,7 +1194,7 @@ export default function InvestigationPanel({
       if (approve) await approveInvestigationRequest(request.id)
       else await denyInvestigationRequest(request.id)
       await refreshRoster()
-      showMessage(approve ? `Acesso de ${request.requested_name} aprovado para investigação.sys.` : `Solicitação de ${request.requested_name} recusada.`)
+      showMessage(approve ? `Acesso de ${request.requested_name} aprovado para INVESTIGAÇÃO.SYS.` : `Solicitação de ${request.requested_name} recusada.`)
     } catch (reason) {
       announceError(reason)
     } finally {
@@ -1207,7 +1207,7 @@ export default function InvestigationPanel({
     try {
       await revokeInvestigationDevice(device.id)
       await refreshRoster()
-      showMessage('Acesso deste dispositivo revogado somente em investigação.sys.')
+      showMessage('Acesso deste dispositivo revogado somente em INVESTIGAÇÃO.SYS.')
     } catch (reason) {
       announceError(reason)
     }
@@ -1403,7 +1403,7 @@ export default function InvestigationPanel({
         try {
           await deleteInvestigationBoard(createdBoard.id)
         } catch (cleanupError) {
-          console.error('[investigação.sys] Falha ao limpar importação incompleta.', cleanupError)
+          console.error('[INVESTIGAÇÃO.SYS] Falha ao limpar importação incompleta.', cleanupError)
         }
       }
       announceError(reason)
@@ -1615,12 +1615,12 @@ export default function InvestigationPanel({
           ? `O nome ${access.characterName} já está vinculado a uma investigação. O mestre precisa aprovar esta identidade antes de você acessar o mural.`
           : `O acesso de ${access.characterName} não foi aprovado. Você pode solicitar uma nova análise.`}</p>
         {access.status === 'denied' && <button className="inv-button inv-button--primary" type="button" disabled={busy} onClick={() => void refreshAccess(true)}>SOLICITAR NOVA ANÁLISE</button>}
-        <p className="inv-privacy-note">A aprovação libera somente investigação.sys; as permissões dos demais aplicativos não foram alteradas.</p>
+        <p className="inv-privacy-note">A aprovação libera somente INVESTIGAÇÃO.SYS; as permissões dos demais aplicativos não foram alteradas.</p>
       </div>
     </section>
   }
 
-  return <section className={`inv-shell ${currentBoard ? 'inv-shell--board-open' : ''}`} aria-label="Investigação.sys">
+  return <section className={`inv-shell ${currentBoard ? 'inv-shell--board-open' : ''}`} aria-label="INVESTIGAÇÃO.SYS">
     <header className={`inv-header ${currentBoard ? 'inv-open-header' : ''}`}>
       {currentBoard
         ? <>

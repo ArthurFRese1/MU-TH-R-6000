@@ -100,7 +100,14 @@ export default defineConfig(({ mode }) => {
       rolldownOptions: {
         output: {
           codeSplitting: {
-            groups: [{ name: 'vendor', test: /node_modules/, minSize: 20_000 }],
+            groups: [
+              {
+                name: 'livekit',
+                test: /node_modules\/(?:livekit-client|@livekit\/(?:mutex|protocol)|@bufbuild\/protobuf|events|jose|loglevel|machina|sdp-transform|tslib|typed-emitter|webrtc-adapter)/,
+                minSize: 0,
+              },
+              { name: 'vendor', test: /node_modules/, minSize: 20_000 },
+            ],
           },
         },
       },

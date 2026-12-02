@@ -1,4 +1,4 @@
--- MU/TH/R 6000 - investigacao.sys
+-- MU/TH/R 6000 - INVESTIGAÇÃO.SYS
 -- Additive, re-runnable schema for campaign investigation boards.
 -- Run in the Supabase SQL Editor after the existing campaign schema.
 
@@ -1004,7 +1004,7 @@ begin
   if p_topic ~ '^inv-access:[0-9a-fA-F-]{36}$' then
     v_campaign_id := public.inv_try_uuid(split_part(p_topic, ':', 2));
     return v_campaign_id is not null and (
-      public.inv_is_campaign_owner(v_campaign_id)
+      public.inv_is_campaign_master(v_campaign_id)
       or public.inv_is_campaign_member(v_campaign_id)
       or exists (
         select 1 from public.inv_join_requests r

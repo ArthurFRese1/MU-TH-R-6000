@@ -134,6 +134,7 @@ import {
 } from './lib/chat'
 import { nextWorkspaceMode, type WorkspaceMode } from './lib/workspace-mode'
 import { reportDevelopmentError } from './lib/dev-diagnostics'
+import { closeCallRoom, revokeCallMember } from './lib/calls'
 import { EventAlertOverlay, EventAlertSaveError } from './components/EventAlertOverlay'
 import { IdentityRecoveryPopup } from './components/IdentityRecoveryPopup'
 import { PdfReader } from './components/PdfReader'
@@ -141,6 +142,7 @@ import { PdfLibraryPanel } from './components/PdfLibraryPanel'
 import './App.css'
 
 const InvestigationPanel = lazy(() => import('./components/InvestigationPanel'))
+const CallPanel = lazy(() => import('./components/CallPanel').then((module) => ({ default: module.CallPanel })))
 
 type Notice = { kind: 'success' | 'error'; text: string }
 
@@ -395,6 +397,7 @@ function App() {
     if (!pendingDelete) return
     setBusy(true)
     try {
+      await closeCallRoom(pendingDelete.id)
       await deleteCampaign(pendingDelete.id)
       setCampaigns((current) => current.filter((campaign) => campaign.id !== pendingDelete.id))
       if (selectedCampaign?.id === pendingDelete.id) setSelectedCampaign(null)
@@ -636,7 +639,8 @@ function PlayerAccess({ user, onSignOut, onSwitchToCommand, externalNotice }: {
   const [workspaceLoadError, setWorkspaceLoadError] = useState<{ campaignId: string; message: string; hint: string | null } | null>(null)
   const [workspaceReloadAttempt, setWorkspaceReloadAttempt] = useState(0)
   const [activeContent, setActiveContent] = useState<{ type: 'email' | 'note' | 'event'; id: string } | null>(null)
-  const [activeView, setActiveView] = useState<'home' | 'emails' | 'notes' | 'events' | 'files' | 'pdfs' | 'globalChat' | 'localChat' | 'sheet' | 'preferences' | 'investigation'>('home')
+  const [activeView, setActiveView] = useState<'home' | 'emails' | 'notes' | 'events' | 'files' | 'pdfs' | 'globalChat' | 'localChat' | 'sheet' | 'preferences' | 'investigation' | 'calls'>('home')
+  const [hasOpenedCalls, setHasOpenedCalls] = useState(false)
   const [loading, setLoading] = useState(true)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -1052,13 +1056,19 @@ function PlayerAccess({ user, onSignOut, onSwitchToCommand, externalNotice }: {
           <button type="button" className={activeView === 'events' ? 'selected' : ''} onClick={() => { setActiveView('events'); setActiveContent(null) }}>EVENTS.SYS</button>
           <button type="button" className={activeView === 'files' ? 'selected' : ''} onClick={() => { setActiveView('files'); setActiveContent(null) }}>FILES.SYS</button>
           <button type="button" className={activeView === 'pdfs' ? 'selected' : ''} onClick={() => { setActiveView('pdfs'); setActiveContent(null) }}>PDF.SYS</button>
-          <button type="button" className={activeView === 'investigation' ? 'selected' : ''} onClick={() => { setActiveView('investigation'); setActiveContent(null) }}>investigação.sys</button>
+          <button type="button" className={activeView === 'investigation' ? 'selected' : ''} onClick={() => { setActiveView('investigation'); setActiveContent(null) }}>INVESTIGAÇÃO.SYS</button>
+          <button type="button" className={activeView === 'calls' ? 'selected' : ''} onClick={() => { setHasOpenedCalls(true); setActiveView('calls'); setActiveContent(null) }}>CHAMADA.SYS</button>
           <button type="button" className={activeView === 'sheet' ? 'selected' : ''} onClick={() => { setActiveView('sheet'); setActiveContent(null) }}>FICHA</button>
           <button type="button" className={activeView === 'preferences' ? 'selected' : ''} onClick={() => { setActiveView('preferences'); setActiveContent(null) }}>INTERFACE.SYS</button>
           <button type="button" className={activeView === 'globalChat' ? 'selected' : ''} onClick={() => { setActiveView('globalChat'); setActiveContent(null); setChatUnread((count) => ({ ...count, global: 0 })) }}>CHAT.GLOBAL{chatUnread.global > 0 && <span className="chat-unread">{chatUnread.global}</span>}</button>
           <button type="button" className={activeView === 'localChat' ? 'selected' : ''} onClick={() => { setActiveView('localChat'); setActiveContent(null); setChatUnread((count) => ({ ...count, local: 0 })) }}>CHAT.LOCAL{chatUnread.local > 0 && <span className="chat-unread">{chatUnread.local}</span>}</button>
         </nav>
-        {activeView === 'globalChat' || activeView === 'localChat'
+        {currentCampaign && hasOpenedCalls && <div hidden={activeView !== 'calls'}>
+          <Suspense fallback={<div className="player-content-loading">CARREGANDO CHAMADA.SYS…</div>}><CallPanel key={`${currentCampaign.id}-${currentCampaign.memberId}`} campaignId={currentCampaign.id} campaignName={currentCampaign.name} userId={user.id} identityName={currentCampaign.playerName} isMaster={false} /></Suspense>
+        </div>}
+        {activeView === 'calls' && currentCampaign
+          ? null
+          : activeView === 'globalChat' || activeView === 'localChat'
           ? currentCampaign ? <ChatPanel key={`${currentCampaign.id}-${activeView}`} campaignId={currentCampaign.id} chatType={activeView === 'globalChat' ? 'global' : 'local'} userId={user.id} memberId={currentCampaign.memberId} isMaster={false} onNotice={setError} /> : <div className="player-content-loading">SELECIONE UMA CAMPANHA…</div>
           : activeView === 'pdfs' && currentCampaign ? <PdfLibraryPanel key={currentCampaign.memberId} ownerMemberId={currentCampaign.memberId} identityName={currentCampaign.playerName} />
           : activeView === 'investigation' ? currentCampaign ? <Suspense fallback={<div className="player-content-loading">CARREGANDO INVESTIGAÇÃO.SYS…</div>}><InvestigationPanel key={`${currentCampaign.id}-${currentCampaign.memberId}`} campaignId={currentCampaign.id} campaignName={currentCampaign.name} memberId={currentCampaign.memberId} userId={user.id} identityName={currentCampaign.playerName} isMaster={false} /></Suspense> : <div className="player-content-loading">SELECIONE UMA CAMPANHA…</div>
@@ -1348,7 +1358,8 @@ function CommandCenter({ campaigns, onCreate, onOpen }: { campaigns: Campaign[];
 }
 
 function CampaignDetail({ campaign, onBack, onNotice, onInviteLinkChange, onCampaignUpdated, onCampaignImported, onCopy, inviteLink, onCopyExisting, onDelete, busy, userId }: { campaign: Campaign; onBack: () => void; onNotice: (notice: Notice) => void; onInviteLinkChange: (link: string | null) => void; onCampaignUpdated: (patch: Partial<Campaign>) => void; onCampaignImported: (campaign: Campaign) => void; onCopy: () => void; inviteLink: string | null; onCopyExisting: () => void; onDelete: () => void; busy: boolean; userId: string }) {
-  const [activeApp, setActiveApp] = useState<'campaign' | 'settings' | 'crew' | 'session' | 'mail' | 'notes' | 'events' | 'files' | 'pdfs' | 'chat' | 'log' | 'investigation'>('campaign')
+  const [activeApp, setActiveApp] = useState<'campaign' | 'settings' | 'crew' | 'session' | 'mail' | 'notes' | 'events' | 'files' | 'pdfs' | 'chat' | 'log' | 'investigation' | 'calls'>('campaign')
+  const [hasOpenedCalls, setHasOpenedCalls] = useState(false)
   const [members, setMembers] = useState<CampaignMember[]>([])
   const [recoveryRequests, setRecoveryRequests] = useState<IdentityRecoveryRequest[]>([])
   const [membersLoading, setMembersLoading] = useState(false)
@@ -1427,6 +1438,7 @@ function CampaignDetail({ campaign, onBack, onNotice, onInviteLinkChange, onCamp
   async function toggleMemberBlocked(member: CampaignMember) {
     setMemberBusy(true)
     try {
+      if (!member.is_blocked) await revokeCallMember(campaign.id, member.id)
       await setCampaignMemberBlocked(member.id, !member.is_blocked)
       setMembers((current) => current.map((item) => item.id === member.id ? { ...item, is_blocked: !item.is_blocked } : item))
       onNotice({ kind: 'success', text: member.is_blocked ? 'Acesso do jogador restaurado.' : 'Jogador bloqueado; seu acesso foi suspenso.' })
@@ -1441,6 +1453,7 @@ function CampaignDetail({ campaign, onBack, onNotice, onInviteLinkChange, onCamp
     if (!pendingMemberRemoval) return
     setMemberBusy(true)
     try {
+      await revokeCallMember(campaign.id, pendingMemberRemoval.id)
       await removeCampaignMember(pendingMemberRemoval.id)
       setMembers((current) => current.filter((item) => item.id !== pendingMemberRemoval.id))
       onNotice({ kind: 'success', text: `Participação de ${pendingMemberRemoval.player_name} removida.` })
@@ -1455,6 +1468,7 @@ function CampaignDetail({ campaign, onBack, onNotice, onInviteLinkChange, onCamp
   async function decideRecovery(request: IdentityRecoveryRequest, decision: 'approve' | 'reject') {
     setMemberBusy(true)
     try {
+      if (decision === 'approve') await revokeCallMember(campaign.id, request.member_id)
       await resolveIdentityRecovery(request.id, decision)
       setRecoveryRequests((current) => current.map((currentRequest) => currentRequest.id === request.id
         ? { ...request, status: decision === 'approve' ? 'approved' : 'rejected' }
@@ -1498,10 +1512,15 @@ function CampaignDetail({ campaign, onBack, onNotice, onInviteLinkChange, onCamp
       <button type="button" className={activeApp === 'events' ? 'selected' : ''} onClick={() => setActiveApp('events')}>EVENTS.SYS</button>
       <button type="button" className={activeApp === 'files' ? 'selected' : ''} onClick={() => setActiveApp('files')}>FILES.SYS</button>
       <button type="button" className={activeApp === 'pdfs' ? 'selected' : ''} onClick={() => setActiveApp('pdfs')}>PDF.SYS</button>
-      <button type="button" className={activeApp === 'investigation' ? 'selected' : ''} onClick={() => setActiveApp('investigation')}>investigação.sys</button>
+      <button type="button" className={activeApp === 'investigation' ? 'selected' : ''} onClick={() => setActiveApp('investigation')}>INVESTIGAÇÃO.SYS</button>
+      <button type="button" className={activeApp === 'calls' ? 'selected' : ''} onClick={() => { setHasOpenedCalls(true); setActiveApp('calls') }}>CHAMADA.SYS</button>
       <button type="button" className={activeApp === 'log' ? 'selected' : ''} onClick={() => setActiveApp('log')}>LOG.SYS</button>
     </nav>
-    {activeApp === 'investigation' ? <Suspense fallback={<div className="empty-state"><p>CARREGANDO INVESTIGAÇÃO.SYS…</p></div>}><InvestigationPanel key={`${campaign.id}-${userId}`} campaignId={campaign.id} campaignName={campaign.name} memberId={null} userId={userId} identityName="mestre" isMaster /></Suspense>
+    {hasOpenedCalls && <div hidden={activeApp !== 'calls'}>
+      <Suspense fallback={<div className="empty-state"><p>CARREGANDO CHAMADA.SYS…</p></div>}><CallPanel key={`${campaign.id}-${userId}`} campaignId={campaign.id} campaignName={campaign.name} userId={userId} identityName="MESTRE" isMaster /></Suspense>
+    </div>}
+    {activeApp === 'calls' ? null
+      : activeApp === 'investigation' ? <Suspense fallback={<div className="empty-state"><p>CARREGANDO INVESTIGAÇÃO.SYS…</p></div>}><InvestigationPanel key={`${campaign.id}-${userId}`} campaignId={campaign.id} campaignName={campaign.name} memberId={null} userId={userId} identityName="mestre" isMaster /></Suspense>
       : activeApp === 'settings' ? <CampaignSettingsPanel key={campaign.id} campaign={campaign} onNotice={onNotice} onInviteLinkChange={onInviteLinkChange} onCampaignUpdated={onCampaignUpdated} onCampaignImported={onCampaignImported} />
       : activeApp === 'log' ? <ActivityLogPanel campaignId={campaign.id} userId={userId} onNotice={onNotice} /> : activeApp === 'chat' ? <ChatPanel key={campaign.id} campaignId={campaign.id} chatType="global" userId={userId} memberId={null} isMaster onNotice={(message) => onNotice({ kind: 'error', text: message })} /> : activeApp === 'pdfs' ? <PdfLibraryPanel ownerMemberId={null} identityName="mestre" /> : activeApp === 'files' ? <FilesPanel campaign={campaign} onNotice={onNotice} /> : activeApp === 'events' ? <EventsPanel campaign={campaign} onNotice={onNotice} /> : activeApp === 'notes' ? <NotesPanel campaign={campaign} onNotice={onNotice} /> : activeApp === 'mail' ? <MailPanel campaign={campaign} onNotice={onNotice} /> : activeApp === 'session' ? <SessionPanel campaign={campaign} onNotice={onNotice} /> : activeApp === 'crew' ? <>
       <p className="eyebrow">CREW.SYS // PARTICIPAÇÕES</p>
