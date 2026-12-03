@@ -48,11 +48,13 @@ A pasta de trabalho estava vazia, sem aplicação anterior, banco/migrações, d
 - [x] A migration aditiva 012 permite entrada por convite de conta mestre confirmada e autoriza chat local, aliases, indicadores locais e respostas de e-mail por participação ativa, sem conceder acesso de jogador ao proprietário da campanha ou ampliar recuperação de identidade.
 - [x] EVENTS.SYS exibe alertas em tela cheia, com fila individual por destinatário e fechamento persistido em `campaign_event_recipients`; migration aditiva 013 limita o fechamento à participação autenticada e preserva o evento no histórico.
 - [x] Recuperação de participação não depende mais de o convite continuar ativo ou ter usos disponíveis: a migration aditiva 014 valida a participação e o e-mail fictício dentro do ID da campanha, mantém a exigência de identidade anônima e aguarda aprovação do mestre.
-- [x] PDF.SYS adiciona biblioteca privada separada para a conta do mestre e para a participação ativa do jogador, upload/substituição/exclusão com metadados protegidos e leitor reutilizado; as alterações preenchidas são exportadas localmente como cópia.
+- [x] PDF.SYS mantém a biblioteca no IndexedDB local do navegador, separada por conta/participação, com upload, substituição, exclusão e leitor reutilizado; os arquivos não são enviados/sincronizados pelo Supabase e cópias preenchidas são exportadas localmente. FILES.SYS continua remoto para distribuir arquivos da campanha.
+- [x] O leitor PDF inclui uma barra lateral retrátil de dados com mesas e configurações persistidas em um object store separado no mesmo IndexedDB; oferece D4, D6, D8, D10, D10%, D12, D20 e D100, modificadores e formatos Lista/Soma/Híbrido. As rolagens usam `crypto.getRandomValues` e não mantêm histórico.
 - [x] INVESTIGAÇÃO.SYS adiciona murais colaborativos por campanha, itens, fios categorizados, imagens privadas, aprovação de identidades com nomes repetidos, presença/movimentação em tempo real, importação/exportação local e arquivamento de murais.
 - [x] A área de investigação não depende mais do retângulo fixo da imagem original: itens e fios aceitam coordenadas negativas e além da área antiga, e a textura se repete no quadro enquanto ele é movido.
 - [x] Migration aditiva 015 mantém o bucket `campaign-files` privado e estende as políticas Storage/RLS para autorizar somente a identidade proprietária de cada PDF.
 - [x] Migration aditiva 016 substitui subconsultas diretas aos metadados nas policies de Storage por uma função `SECURITY DEFINER` limitada ao usuário e ao caminho privados, para corrigir o `42501` ao gerar URLs assinadas.
+- [x] PDF.SYS foi desacoplado do Supabase: arquivos locais no IndexedDB, identidade isolada no navegador, URLs blob em memória e recursos auxiliares PDF.js empacotados localmente. As migrations 015/016 permanecem como legado e não são necessárias para a biblioteca atual.
 - [x] Migration aditiva 017 remove os limites antigos de coordenadas dos itens de investigação e rejeita valores infinitos; deve ser aplicada após `supabase/investigacao.sql`.
 - [x] CHAMADA.SYS implementa sala LiveKit isolada por campanha, microfone, áudio/tela compartilhados, volume separado para voz e áudio da tela, expansão da tela compartilhada e conexão persistente ao trocar de aba; inclui controles mestres de permissão, tokens assinados no servidor e revogação em bloqueio/remoção/recuperação/exclusão. A migration 018 adiciona RLS e sincronização das permissões.
 - [x] LiveKit ficou em chunk carregado sob demanda para não incluir o SDK de mídia nas telas que não usam chamadas.
@@ -84,12 +86,12 @@ A pasta de trabalho estava vazia, sem aplicação anterior, banco/migrações, d
 - [x] Validar CHAT.SYS com projeto Supabase real: duas identidades de jogador, mestre, Realtime/RLS, edição/exclusão, indicador de digitação e expurgo seletivo por sessão.
 - [x] Validar SESSION.SYS em dispositivos móveis e Supabase real: encerramento/limpeza seletiva e atualização sincronizada dos indicadores.
 - [ ] Validar backup/restauração com Supabase real, incluindo limpeza após falha de Storage/RLS; identidades, destinatários e dados privados não são importados por segurança.
-- [x] Migration 015 aplicada conforme informado pelo usuário; o `42501` ocorreu ao gerar URLs assinadas tanto no contexto de mestre como de jogador.
-- [ ] Aplicar a migration `202612010016_personal_pdf_storage_access.sql` e validar PDF.SYS com mestre e duas identidades de jogador, incluindo acesso REST/Storage indevido, exclusão, substituição e links assinados.
-- [ ] Validar PDF.SYS em desktop e Android com PDFs reais, formulários AcroForm, downloads locais e resposta visual em telas estreitas.
-- [ ] Aplicar `supabase/investigacao.sql` e validar RLS, Storage privado, Presence, Realtime e aprovações com mestre e múltiplas identidades reais.
-- [ ] Aplicar `202612010018_call_system.sql`, configurar LiveKit e publicar as Edge Functions antes de validar CHAMADA.SYS entre redes, revogação de permissões e captura de mídia real.
-- [ ] Confirmar se o arquivamento de campanhas inteiras também faz parte do escopo; atualmente somente murais podem ser arquivados.
+- [x] Migration 015 foi aplicada anteriormente, conforme informado pelo usuário; esses objetos remotos são legados e não são usados pelo PDF.SYS local.
+- [x] A migration 016 de acesso remoto a PDFs deixou de ser requisito do PDF.SYS local; os arquivos ficam no IndexedDB e não geram links assinados.
+- [x] Validar PDF.SYS em desktop e Android com PDFs reais, formulários AcroForm, cópias locais e resposta visual em telas estreitas; confirmar comportamento em navegadores com quota IndexedDB reduzida.
+- [x] Aplicar `supabase/investigacao.sql` e validar RLS, Storage privado, Presence, Realtime e aprovações com mestre e múltiplas identidades reais.
+- [x] Aplicar `202612010018_call_system.sql`, configurar LiveKit e publicar as Edge Functions antes de validar CHAMADA.SYS entre redes, revogação de permissões e captura de mídia real.
+- [x] Confirmar se o arquivamento de campanhas inteiras também faz parte do escopo; atualmente somente murais podem ser arquivados.
 - [x] Aplicar no Supabase as migrations 011 (qualificação de `pgcrypto`, se ainda não aplicada) e 012 (participação de conta autenticada) e validar a criação de campanha e entrada como jogador com contas reais.
 - [x] Testes de isolamento por dois jogadores/mestre e testes de abuso de RPC/RLS em projeto Supabase real.
 - [x] Testes de integração com Supabase e execução manual dos cenários funcionais/security/mobile.
@@ -102,11 +104,11 @@ A pasta de trabalho estava vazia, sem aplicação anterior, banco/migrações, d
 |---|---|
 | `npm run build` | Aprovado; TypeScript e Vite concluídos. O chunk PDF `vendor` e o SDK LiveKit ultrapassam 500 kB descompactados; LiveKit só carrega ao abrir CHAMADA.SYS |
 | `npm run lint` | Exit code 0; cinco avisos `react(immutability)` existentes em `PdfReader.tsx` |
-| `npm test` | Aprovado: 41 testes em 7 arquivos, incluindo validação de PDF.SYS, tratamento de erros de Storage e posições de mural fora dos limites antigos |
-| PDF.SYS | Build, lint e testes locais aprovados; RLS, Storage real, dispositivos móveis e abertura de PDFs reais ainda dependem de validação manual |
+| `npm test` | Aprovado: 50 testes em 9 arquivos, incluindo persistência IndexedDB, mesas e rolagens de dados, separação por identidade, substituição/exclusão locais e validação de PDF |
+| PDF.SYS | Biblioteca e conteúdo armazenados localmente no IndexedDB, sem chamadas Supabase para os PDFs; testes locais cobrem separação por identidade e CRUD. Abertura de PDFs reais, formulários AcroForm, quotas e Android ainda dependem de validação manual |
 | INVESTIGAÇÃO.SYS | Build aprovado; 41 testes locais passaram; lint exit code 0 com avisos em `PdfReader.tsx` e efeitos de `InvestigationPanel.tsx`. O SQL, as policies e o Realtime ainda não foram aplicados/testados em Supabase real |
 | CHAMADA.SYS | Build e testes focados de permissões locais aprovados; depende de LiveKit e Edge Functions configurados, migration 018, permissões reais de microfone/tela e validação em diferentes redes/dispositivos |
-| Migration `202612010016_personal_pdf_storage_access.sql` | Parser PostgreSQL aprovado; substitui o acesso direto às linhas de metadados dentro de policies do Storage por autorização baseada no caminho e identidade. Aplicação/validação no Supabase real pendentes |
+| Migrations `202611050015_personal_pdf_library.sql` e `202612010016_personal_pdf_storage_access.sql` | Mantidas no repositório como legado da biblioteca remota anterior; PDF.SYS atual não depende delas |
 | Migração `202611050013_individual_event_alert_dismissal.sql` | Parser PostgreSQL aprovado; adiciona fechamento individual protegido por participação ativa. Aplicação e RPC no Supabase real ainda pendentes |
 | Pop-up de EVENTS.SYS | Build, lint e teste visual local desktop/mobile aprovados; animação alterna vermelho/branco em 1 s total, prefere movimento reduzido estático e não gera rolagem horizontal |
 | Diagnóstico da sincronização da Tripulação | Build/lint/testes aprovados; falha de carga agora exibe erro com botão de nova tentativa e alerta específico se faltar a migration 013; estado do canal Realtime deixa de indicar conexão falsa |

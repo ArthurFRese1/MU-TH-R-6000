@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import {
   deletePersonalPdf,
   describePersonalPdfError,
-  getPersonalPdfUrl,
+  getPersonalPdfBlob,
   getPersonalPdfs,
   logPersonalPdfError,
   replacePersonalPdf,
@@ -12,44 +12,49 @@ import {
 import { PdfReader } from './PdfReader'
 
 type PdfLibraryPanelProps = {
-  ownerMemberId: string | null
+  identityKey: string
   identityName: string
 }
 
-export function PdfLibraryPanel({ ownerMemberId, identityName }: PdfLibraryPanelProps) {
+export function PdfLibraryPanel({ identityKey, identityName }: PdfLibraryPanelProps) {
   const [files, setFiles] = useState<PersonalPdf[]>([])
   const [loading, setLoading] = useState(true)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [reader, setReader] = useState<{ file: PersonalPdf; url: string } | null>(null)
   const uploadInput = useRef<HTMLInputElement>(null)
+  const readerUrlRef = useRef<string | null>(null)
 
   const reload = useCallback(async () => {
-    setFiles(await getPersonalPdfs(ownerMemberId))
-  }, [ownerMemberId])
+    setFiles(await getPersonalPdfs(identityKey))
+  }, [identityKey])
 
   useEffect(() => {
     let active = true
-    void getPersonalPdfs(ownerMemberId)
+    void getPersonalPdfs(identityKey)
       .then((result) => { if (active) setFiles(result) })
       .catch((cause: unknown) => {
         if (!active) return
-        logPersonalPdfError('carregar a biblioteca', cause)
+        logPersonalPdfError('carregar a biblioteca local', cause)
         setError(describePersonalPdfError(cause))
       })
       .finally(() => { if (active) setLoading(false) })
     return () => { active = false }
-  }, [ownerMemberId])
+  }, [identityKey])
+
+  useEffect(() => () => {
+    if (readerUrlRef.current) URL.revokeObjectURL(readerUrlRef.current)
+  }, [])
 
   async function handleUpload(file: File | undefined) {
     if (!file) return
     setBusy(true)
     setError('')
     try {
-      await uploadPersonalPdf(file, ownerMemberId)
+      await uploadPersonalPdf(file, identityKey)
       await reload()
     } catch (cause) {
-      logPersonalPdfError('enviar', cause)
+      logPersonalPdfError('salvar PDF localmente', cause)
       setError(describePersonalPdfError(cause))
     } finally {
       setBusy(false)
@@ -62,10 +67,10 @@ export function PdfLibraryPanel({ ownerMemberId, identityName }: PdfLibraryPanel
     setBusy(true)
     setError('')
     try {
-      await replacePersonalPdf(current, file, ownerMemberId)
+      await replacePersonalPdf(current, file, identityKey)
       await reload()
     } catch (cause) {
-      logPersonalPdfError('substituir', cause)
+      logPersonalPdfError('substituir PDF local', cause)
       setError(describePersonalPdfError(cause))
     } finally {
       setBusy(false)
@@ -77,10 +82,10 @@ export function PdfLibraryPanel({ ownerMemberId, identityName }: PdfLibraryPanel
     setBusy(true)
     setError('')
     try {
-      await deletePersonalPdf(file)
+      await deletePersonalPdf(file, identityKey)
       await reload()
     } catch (cause) {
-      logPersonalPdfError('excluir', cause)
+      logPersonalPdfError('excluir PDF local', cause)
       setError(describePersonalPdfError(cause))
     } finally {
       setBusy(false)
@@ -91,21 +96,31 @@ export function PdfLibraryPanel({ ownerMemberId, identityName }: PdfLibraryPanel
     setBusy(true)
     setError('')
     try {
-      setReader({ file, url: await getPersonalPdfUrl(file) })
+      const content = await getPersonalPdfBlob(file.id, identityKey)
+      const url = URL.createObjectURL(content)
+      if (readerUrlRef.current) URL.revokeObjectURL(readerUrlRef.current)
+      readerUrlRef.current = url
+      setReader({ file, url })
     } catch (cause) {
-      logPersonalPdfError('abrir', cause)
+      logPersonalPdfError('abrir PDF local', cause)
       setError(describePersonalPdfError(cause))
     } finally {
       setBusy(false)
     }
   }
 
+  function closeReader() {
+    if (readerUrlRef.current) URL.revokeObjectURL(readerUrlRef.current)
+    readerUrlRef.current = null
+    setReader(null)
+  }
+
   return <section className="personal-pdf-library">
     <div className="panel-title">
       <div>
-        <p className="eyebrow">PDF.SYS // BIBLIOTECA PRIVADA</p>
+        <p className="eyebrow">PDF.SYS // BIBLIOTECA LOCAL</p>
         <h1>Documentos de {identityName}</h1>
-        <p className="panel-subtitle">Seus PDFs ficam vinculados somente a esta identidade. Alterações no leitor são salvas localmente como cópia.</p>
+        <p className="panel-subtitle">Os PDFs ficam apenas neste navegador e nesta identidade. Não são enviados nem sincronizados com outros dispositivos; qualquer pessoa com acesso a este perfil do navegador pode abri-los. Alterações no leitor podem ser salvas como cópia local.</p>
       </div>
       <div className="editorial-actions">
         <input
@@ -123,11 +138,11 @@ export function PdfLibraryPanel({ ownerMemberId, identityName }: PdfLibraryPanel
       </div>
     </div>
     {error && <p className="config-error" role="alert">{error}</p>}
-    {loading ? <div className="empty-state"><p>SINCRONIZANDO PDF.SYS…</p></div>
+    {loading ? <div className="empty-state"><p>LENDO BIBLIOTECA LOCAL…</p></div>
       : files.length ? <div className="personal-pdf-list">
         {files.map((file) => <article className="personal-pdf-row" key={file.id}>
           <div className="personal-pdf-details">
-            <span className="eyebrow">PDF // {(file.byte_size / 1024 / 1024).toFixed(1)} MB</span>
+            <span className="eyebrow">PDF LOCAL // {(file.byte_size / 1024 / 1024).toFixed(1)} MB</span>
             <h2>{file.file_name}</h2>
             <p>ADICIONADO {new Date(file.uploaded_at).toLocaleString('pt-BR')}</p>
           </div>
@@ -151,9 +166,9 @@ export function PdfLibraryPanel({ ownerMemberId, identityName }: PdfLibraryPanel
           </div>
         </article>)}
       </div> : <div className="empty-state">
-        <h2>Nenhum documento nesta identidade</h2>
-        <p>Adicione um PDF para visualizar e preencher formulários AcroForm nesta biblioteca privada.</p>
+        <h2>Nenhum documento salvo localmente nesta identidade</h2>
+        <p>Adicione um PDF de até 50 MB para visualizar e preencher formulários AcroForm nesta biblioteca local.</p>
       </div>}
-    {reader && <PdfReader url={reader.url} name={reader.file.file_name} onClose={() => setReader(null)} />}
+    {reader && <PdfReader url={reader.url} name={reader.file.file_name} identityKey={identityKey} onClose={closeReader} />}
   </section>
 }

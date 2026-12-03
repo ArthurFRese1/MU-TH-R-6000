@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import * as pdfjsLib from 'pdfjs-dist'
 import workerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url'
 import { PDFDocument, PDFCheckBox, PDFDropdown, PDFOptionList, PDFRadioGroup, PDFTextField } from 'pdf-lib'
+import { PdfDiceSidebar } from './PdfDiceSidebar'
 import 'pdfjs-dist/web/pdf_viewer.css'
 import './PdfReader.css'
 
@@ -11,6 +12,7 @@ pdfjsLib.GlobalWorkerOptions.workerSrc = workerUrl
 type PdfReaderProps = {
   url: string
   name: string
+  identityKey: string
   onClose: () => void
 }
 
@@ -22,7 +24,7 @@ type ViewerState = {
 
 const baseAssetUrl = (path: string) => `${import.meta.env.BASE_URL}${path}`.replace(/\/{2,}/g, '/')
 
-export function PdfReader({ url, name, onClose }: PdfReaderProps) {
+export function PdfReader({ url, name, identityKey, onClose }: PdfReaderProps) {
   const containerRef = useRef<HTMLDivElement>(null)
   const viewerRef = useRef<HTMLDivElement>(null)
   const viewerState = useRef<ViewerState | null>(null)
@@ -289,10 +291,13 @@ export function PdfReader({ url, name, onClose }: PdfReaderProps) {
     </div>}
 
     {error && <div className="muthr-pdf-error" role="alert">{error}</div>}
-    <div className="muthr-pdf-stage">
-      {loading && <div className="muthr-pdf-loading">ABRINDO DOCUMENTO LOCALMENTE…</div>}
-      <div ref={containerRef} className={`muthr-pdf-container ${highlightFields ? 'pdf-fields-highlighted' : ''}`}>
-        <div ref={viewerRef} className="pdfViewer" />
+    <div className="muthr-pdf-workspace">
+      <PdfDiceSidebar identityKey={identityKey} />
+      <div className="muthr-pdf-stage">
+        {loading && <div className="muthr-pdf-loading">ABRINDO DOCUMENTO LOCALMENTE…</div>}
+        <div ref={containerRef} className={`muthr-pdf-container ${highlightFields ? 'pdf-fields-highlighted' : ''}`}>
+          <div ref={viewerRef} className="pdfViewer" />
+        </div>
       </div>
     </div>
     <div className="muthr-pdf-controls" aria-label="Controles da página">

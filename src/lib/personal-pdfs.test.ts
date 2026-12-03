@@ -1,42 +1,62 @@
+import 'fake-indexeddb/auto'
 import { describe, expect, it } from 'vitest'
-import { describePersonalPdfError, validatePersonalPdf } from './personal-pdfs'
+import {
+  deletePersonalPdf,
+  getPersonalPdfBlob,
+  getPersonalPdfs,
+  replacePersonalPdf,
+  uploadPersonalPdf,
+  validatePersonalPdf,
+} from './personal-pdfs'
+
+function makePdf(name: string, content = '%PDF-1.7\nsample'): File {
+  return new File([content], name, { type: 'application/pdf' })
+}
 
 describe('validatePersonalPdf', () => {
   it('accepts a PDF file with a valid signature', async () => {
-    const file = new File(['%PDF-1.7\n'], 'crew-record.pdf', { type: 'application/pdf' })
-    await expect(validatePersonalPdf(file)).resolves.toBeUndefined()
+    await expect(validatePersonalPdf(makePdf('crew-record.pdf'))).resolves.toBeUndefined()
   })
 
   it('rejects a file that has a PDF extension but is not a PDF', async () => {
-    const file = new File(['not a PDF'], 'crew-record.pdf', { type: 'application/pdf' })
-    await expect(validatePersonalPdf(file)).rejects.toThrow('não contém a assinatura de um PDF válido')
+    await expect(validatePersonalPdf(makePdf('crew-record.pdf', 'not a PDF')))
+      .rejects.toThrow('não contém a assinatura de um PDF válido')
   })
 
   it('rejects a file with a non-PDF extension', async () => {
-    const file = new File(['%PDF-1.7\n'], 'crew-record.txt', { type: 'application/pdf' })
-    await expect(validatePersonalPdf(file)).rejects.toThrow('extensão .pdf')
+    await expect(validatePersonalPdf(makePdf('crew-record.txt')))
+      .rejects.toThrow('extensão .pdf')
   })
 })
 
-describe('describePersonalPdfError', () => {
-  it('explains authorization errors from PostgREST or Storage', () => {
-    expect(describePersonalPdfError({
-      message: 'new row violates row-level security policy',
-      code: '42501',
-    })).toContain('O Supabase negou o acesso')
+describe('local PDF library', () => {
+  it('persists PDF contents in IndexedDB and keeps identity libraries separate', async () => {
+    const identityA = `master:${crypto.randomUUID()}`
+    const identityB = `player:${crypto.randomUUID()}`
+    const pdfA = await uploadPersonalPdf(makePdf('captains-log.pdf', '%PDF-1.7\nA'), identityA)
+    const pdfB = await uploadPersonalPdf(makePdf('crew-log.pdf', '%PDF-1.7\nB'), identityB)
+
+    expect(await getPersonalPdfs(identityA)).toEqual([pdfA])
+    expect(await getPersonalPdfs(identityB)).toEqual([pdfB])
+    expect(await (await getPersonalPdfBlob(pdfA.id, identityA)).text()).toContain('\nA')
+    await expect(getPersonalPdfBlob(pdfA.id, identityB))
+      .rejects.toThrow('não foi encontrado na biblioteca local desta identidade')
   })
 
-  it('preserves useful messages from plain API error objects', () => {
-    expect(describePersonalPdfError({
-      message: 'Object not found',
-      statusCode: '404',
-    })).toContain('não foi encontrado no bucket privado')
-  })
+  it('replaces and deletes a PDF only in the matching local identity', async () => {
+    const identity = `player:${crypto.randomUUID()}`
+    const file = await uploadPersonalPdf(makePdf('old.pdf'), identity)
+    await expect(deletePersonalPdf(file, `other:${crypto.randomUUID()}`))
+      .rejects.toThrow('não foi encontrado na biblioteca local desta identidade')
 
-  it('does not hide unfamiliar API errors behind a success-shaped fallback', () => {
-    expect(describePersonalPdfError({
-      message: 'Invalid signature',
-      code: 'PDF_INVALID',
-    })).toBe('Invalid signature')
+    await replacePersonalPdf(file, makePdf('updated.pdf', '%PDF-1.7\nupdated'), identity)
+    const [updated] = await getPersonalPdfs(identity)
+    expect(updated.id).toBe(file.id)
+    expect(updated.file_name).toBe('updated.pdf')
+    expect(await (await getPersonalPdfBlob(file.id, identity)).text()).toContain('updated')
+
+    await deletePersonalPdf(updated, identity)
+    await expect(getPersonalPdfBlob(file.id, identity))
+      .rejects.toThrow('não foi encontrado na biblioteca local desta identidade')
   })
 })
